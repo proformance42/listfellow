@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+e2e/shots/
+wrangler.e2e.jsonc
+wrangler.ha-test-*.jsonc
+__pycache__/
+.pytest_cache/
+.ruff_cache/
