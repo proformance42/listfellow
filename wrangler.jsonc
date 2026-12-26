@@ -5,6 +5,13 @@
   "name": "listfellow",
   "main": "src/server/worker.ts",
   "compatibility_date": "2026-12-01",
+  // The only address of the site. Browsers keep lists per address, so with a second one people without
+  // an account would seem to lose theirs. Previews of pull requests still get a workers.dev address.
+  "routes": [{ "pattern": "listfellow.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": true,
+  // Otherwise a local copy thinks it is listfellow.com, and Google sends people there.
+  "dev": { "host": "localhost:8787" },
   "assets": {
     "directory": "dist",
     "not_found_handling": "single-page-application",

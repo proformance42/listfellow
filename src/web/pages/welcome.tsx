@@ -85,6 +85,9 @@ export function WelcomePage() {
         </p>
       )}
       <p class="quiet">Been invited? Open the link you were sent.</p>
+      <p class="quiet">
+        <a href={links.privacy}>Privacy policy</a>
+      </p>
     </main>
   );
 }

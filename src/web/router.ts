@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 export type Route =
   | { page: "home" }
   | { page: "account" }
+  | { page: "privacy" }
   | { page: "group"; groupId: string }
   | { page: "list"; groupId: string; listId: string }
   | { page: "shop"; groupId: string; listId: string; shopId: string }
@@ -11,6 +12,7 @@ export type Route =
 export const links = {
   home: "/",
   account: "/account",
+  privacy: "/privacy",
   group: (groupId: string) => `/g/${groupId}`,
   list: (groupId: string, listId: string) => `/g/${groupId}/${listId}`,
   shop: (groupId: string, listId: string, shopId: string) => `/g/${groupId}/${listId}/${shopId}`,
@@ -25,6 +27,7 @@ function parse(): Route {
     return { page: "join", groupId: group, invite };
   }
   if (first === "account") return { page: "account" };
+  if (first === "privacy") return { page: "privacy" };
   if (first === "g" && groupId) {
     if (listId && shopId) return { page: "shop", groupId, listId, shopId };
     return listId ? { page: "list", groupId, listId } : { page: "group", groupId };

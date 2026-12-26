@@ -3,6 +3,7 @@ import { GroupPage } from "./pages/group";
 import { HomePage } from "./pages/home";
 import { JoinPage } from "./pages/join";
 import { ListPage } from "./pages/list";
+import { PrivacyPage } from "./pages/privacy";
 import { ShopPage } from "./pages/shop";
 import { WelcomePage } from "./pages/welcome";
 import { links, useRoute } from "./router";
@@ -17,6 +18,7 @@ export function App() {
   if (signingIn) page = <main class="page welcome">Getting your lists…</main>;
   else if (route.page === "join") page = <JoinPage key={route.groupId} {...route} />;
   else if (route.page === "account") page = <AccountPage />;
+  else if (route.page === "privacy") page = <PrivacyPage />;
   else if (groups.length === 0) page = <WelcomePage />;
   else if (route.page === "home") page = <HomePage groups={groups} />;
   else if (!group) page = <Missing />;
