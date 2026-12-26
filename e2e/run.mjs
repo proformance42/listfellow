@@ -1,5 +1,7 @@
 // Runs the built app on a local copy of the service and uses it as two people would.
 // Set CHROME to the path of a Chrome or Chromium if it isn't in the usual place.
+// Set SITE to an address such as https://listfellow.com to use the published site instead. That skips
+// the steps that need a stand-in for Google, and deletes what it made.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,7 +11,8 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 
 const PORT = 8799;
-const URL = `http://localhost:${PORT}`;
+const { SITE } = process.env;
+const URL = SITE ? new globalThis.URL(SITE).origin : `http://localhost:${PORT}`;
 const SHOTS = "e2e/shots";
 mkdirSync(SHOTS, { recursive: true });
 
@@ -47,7 +50,7 @@ assert.match(config, /"limit": 120,/);
 writeFileSync(CONFIG, config.replace('"limit": 120,', '"limit": 10000,'));
 
 const data = mkdtempSync(join(tmpdir(), "listfellow-"));
-const server = spawn(
+const startServer = () => spawn(
   "npx",
   [
     "wrangler",
@@ -56,6 +59,8 @@ const server = spawn(
     CONFIG,
     "--port",
     PORT,
+    "--host",
+    `localhost:${PORT}`,
     "--persist-to",
     data,
     "--show-interactive-dev-session=false",
@@ -66,13 +71,17 @@ const server = spawn(
   ],
   { stdio: ["ignore", "pipe", "pipe"], detached: true },
 );
+const server = SITE ? null : startServer();
 let log = "";
-for (const stream of [server.stdout, server.stderr]) stream.on("data", (d) => (log += d));
+for (const stream of server ? [server.stdout, server.stderr] : []) stream.on("data", (d) => (log += d));
 
 const step = async (name, action) => {
   await action();
   console.log(`✓ ${name}`);
 };
+
+/** For what needs the stand-in for Google. */
+const localStep = SITE ? async () => {} : step;
 
 async function ready() {
   for (let i = 0; i < 100; i++) {
@@ -82,7 +91,24 @@ async function ready() {
   throw new Error("The server didn't start");
 }
 
+async function deleteData(page) {
+  await page.context().setOffline(false);
+  await page.goto(`${URL}/account`);
+  const groups = await page.evaluate(() => JSON.parse(localStorage.groups ?? "[]").length);
+  if (groups === 0) return;
+  await page.getByRole("button", { name: "Delete my data" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete my data" }).click();
+  await page.getByText("Your data was deleted").waitFor();
+  console.log(`Deleted ${groups} of the test's groups`);
+}
+
+function leftBehind(error) {
+  console.error("Some of the test's groups are still on the site:", error);
+  process.exitCode = 1;
+}
+
 let browser;
+const everyone = [];
 try {
   await ready();
   browser = await chromium.launch(
@@ -99,6 +125,7 @@ try {
   const problems = [];
   const ana = await person();
   const ben = await person({ colorScheme: "dark" });
+  everyone.push(ana.page, ben.page);
   const item = (page, text) => page.locator(".items li", { hasText: text });
   const add = async (page, text) => {
     await page.getByLabel("Add an item").fill(text);
@@ -109,11 +136,27 @@ try {
   await step("Ana starts and gets two lists", async () => {
     await ana.page.goto(URL);
     await ana.page.screenshot({ path: `${SHOTS}/1-welcome.png` });
-    await ana.page.getByRole("button", { name: "Start without an account" }).click();
-    await ana.page.getByLabel("Your name").fill("Ana");
+    const guest = ana.page.getByRole("button", { name: "Start without an account" });
+    const name = ana.page.getByLabel("Your name");
+    // A published site without Google's secrets shows the form at once.
+    await guest.or(name).waitFor();
+    if (!SITE || (await guest.isVisible())) await guest.click();
+    await name.fill("Ana");
     await ana.page.getByRole("button", { name: "Start my lists" }).click();
     await ana.page.getByRole("link", { name: "Shopping" }).waitFor();
     await ana.page.getByRole("link", { name: "To-do" }).waitFor();
+  });
+
+  await step("The privacy policy can be read before starting", async () => {
+    const reader = await person();
+    await reader.page.goto(URL);
+    await reader.page.getByRole("link", { name: "Privacy policy" }).click();
+    await reader.page.getByRole("heading", { name: "Privacy policy" }).waitFor();
+    await reader.page.screenshot({ path: `${SHOTS}/22-privacy.png`, fullPage: true });
+    // Google and other sites link straight to it.
+    await reader.page.goto(`${URL}/privacy`);
+    await reader.page.getByRole("heading", { name: "What we store" }).waitFor();
+    await reader.context.close();
   });
 
   await step("Ana invites Ben with a link", async () => {
@@ -390,7 +433,7 @@ try {
   const phone = await person();
   const laptop = await person({ viewport: { width: 1000, height: 760 }, colorScheme: "dark" });
 
-  await step("A new person signs in with Google and has lists at once", async () => {
+  await localStep("A new person signs in with Google and has lists at once", async () => {
     googlePerson = cy;
     await phone.page.goto(URL);
     await phone.page.getByRole("link", { name: "Continue with Google" }).waitFor();
@@ -400,7 +443,7 @@ try {
     await add(phone.page, "Eggs");
   });
 
-  await step("The same lists open on another device", async () => {
+  await localStep("The same lists open on another device", async () => {
     await laptop.page.goto(URL);
     await signIn(laptop.page);
     await laptop.page.getByRole("link", { name: "Shopping" }).click();
@@ -408,7 +451,7 @@ try {
     assert.equal(await laptop.page.evaluate(() => JSON.parse(localStorage.groups).length), 1);
   });
 
-  await step("Lists made without an account are kept when signing in", async () => {
+  await localStep("Lists made without an account are kept when signing in", async () => {
     googlePerson = { sub: "ana-1", given_name: "Ana", email: "ana@example.com" };
     await ana.page.goto(URL);
     await ana.page.getByRole("link", { name: "Sign in" }).click();
@@ -425,7 +468,7 @@ try {
     await again.context.close();
   });
 
-  await step("Signing in on an invite leads back to it, and a double membership becomes one", async () => {
+  await localStep("Signing in on an invite leads back to it, and a double membership becomes one", async () => {
     await ana.page.getByRole("link", { name: "Share" }).click();
     await ana.page.getByRole("button", { name: "Get an invite link" }).click();
     link = await ana.page.getByLabel("Invite link").inputValue();
@@ -457,7 +500,7 @@ try {
     assert.equal(await tablet.page.locator(".group").count(), 2);
   });
 
-  await step("Home Assistant shows as connected, not as a person, and can be disconnected", async () => {
+  await localStep("Home Assistant shows as connected, not as a person, and can be disconnected", async () => {
     const guide = ana.page.getByRole("link", { name: "See how to connect it" });
     await guide.waitFor();
     const [groupId, invite] = link.split("#")[1].split(".");
@@ -474,7 +517,7 @@ try {
     await guide.waitFor();
   });
 
-  await step("Leaving a group on one device removes it on the others", async () => {
+  await localStep("Leaving a group on one device removes it on the others", async () => {
     await phone.page.getByRole("link", { name: "2 people" }).click();
     await phone.page.getByRole("button", { name: "Leave this group" }).click();
     await phone.page.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
@@ -485,7 +528,7 @@ try {
     assert.equal(await laptop.page.locator(".group").count(), 1);
   });
 
-  await step("Someone removed while using two devices has one copy on both", async () => {
+  await localStep("Someone removed while using two devices has one copy on both", async () => {
     await ana.page.goto(URL);
     await ana.page.getByRole("link", { name: "Share" }).click();
     await ana.page.getByRole("button", { name: "Get an invite link" }).click();
@@ -516,7 +559,7 @@ try {
     await laptop.page.getByRole("heading", { name: "Home (copy)" }).waitFor({ state: "detached" });
   });
 
-  await step("A group deleted while another device was offline goes away there too", async () => {
+  await localStep("A group deleted while another device was offline goes away there too", async () => {
     await phone.page.goto(URL);
     await phone.page.getByRole("button", { name: "New group" }).click();
     await phone.page.getByLabel("Group name").fill("Picnic");
@@ -538,7 +581,7 @@ try {
     await laptop.page.getByRole("heading", { name: "Picnic" }).waitFor({ state: "detached" });
   });
 
-  await step("Signing out clears the device, and signing in brings the lists back", async () => {
+  await localStep("Signing out clears the device, and signing in brings the lists back", async () => {
     await laptop.page.getByRole("link", { name: "Account" }).click();
     await laptop.page.getByText("cy@example.com").waitFor();
     await laptop.page.screenshot({ path: `${SHOTS}/14-account.png` });
@@ -564,7 +607,7 @@ try {
     return { text, data: JSON.parse(text.slice(start, text.indexOf("\n}", start) + 2)) };
   };
 
-  await step("Everything can be downloaded, also offline", async () => {
+  await localStep("Everything can be downloaded, also offline", async () => {
     await laptop.page.goto(URL);
     await laptop.page.getByRole("link", { name: "Account" }).click();
     const { text, data } = await download(laptop.page);
@@ -582,7 +625,7 @@ try {
     await laptop.context.setOffline(false);
   });
 
-  await step("Deleting an account leaves shared lists to the others and clears every device", async () => {
+  await localStep("Deleting an account leaves shared lists to the others and clears every device", async () => {
     // Cy shares a second group with Di, who has no account, and is its only owner.
     const di = await person();
     await phone.page.goto(URL);
@@ -639,6 +682,15 @@ try {
     assert.deepEqual(await di.page.evaluate(() => Object.keys(localStorage)), []);
   });
 
+  if (SITE) {
+    await step("Google is asked to send people back to this site", async () => {
+      const answer = await fetch(`${URL}/api/auth/google`, { redirect: "manual" });
+      const to = new globalThis.URL(answer.headers.get("Location"), URL);
+      assert.equal(to.origin, "https://accounts.google.com", "Google sign-in isn't set up");
+      assert.equal(to.searchParams.get("redirect_uri"), `${URL}/api/auth/google/callback`);
+    });
+  }
+
   // Being offline and opening a dead invite are part of the test, and Chrome logs both.
   const unexpected = problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|status of 410/.test(p));
   assert.deepEqual(unexpected, []);
@@ -648,9 +700,11 @@ try {
   console.error(log.slice(-2000));
   process.exitCode = 1;
 } finally {
+  // Whatever happened, a published site shouldn't keep the test's groups.
+  for (const page of SITE ? everyone : []) await deleteData(page).catch(leftBehind);
   await browser?.close();
   google.close();
-  process.kill(-server.pid);
+  if (server) process.kill(-server.pid);
   rmSync(CONFIG);
   rmSync(data, { recursive: true, force: true });
 }

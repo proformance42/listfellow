@@ -62,6 +62,9 @@ export function AccountPage() {
           </button>
         </section>
       )}
+      <p class="quiet">
+        <a href={links.privacy}>Privacy policy</a>
+      </p>
       {deleting && <DeleteDialog what={deleting} onClose={() => setDeleting(null)} />}
       {signingOut && <SignOutDialog onClose={() => setSigningOut(false)} />}
     </main>

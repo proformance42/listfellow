@@ -75,6 +75,9 @@ export function JoinPage({ groupId, invite }: { groupId: string; invite: string 
           Join
         </button>
       </form>
+      <p class="quiet">
+        <a href={links.privacy}>Privacy policy</a>
+      </p>
     </main>
   );
 }

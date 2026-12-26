@@ -47,11 +47,20 @@ ty check                                # types
 
 ## Put it online
 
-It runs on Cloudflare's free plan. This publishes it at `listfellow.<your account>.workers.dev`:
+It runs on Cloudflare's free plan, at [listfellow.com](https://listfellow.com). This publishes it, and
+needs that domain in the same Cloudflare account. To run your own copy, change `routes` in
+`wrangler.jsonc` to your domain, and the contact details in `src/web/pages/privacy.tsx`:
 
 ```sh
 npx wrangler login
 npm run deploy
+```
+
+Then try the published site the way two people would. It makes a group and deletes it again, and skips
+what needs a Google account:
+
+```sh
+SITE=https://listfellow.com node e2e/run.mjs
 ```
 
 ### Google sign-in
@@ -61,7 +70,7 @@ The app offers it only once these two secrets are set on the Worker (Settings, V
 [Google Auth Platform](https://console.cloud.google.com/auth/clients), with this redirect URI:
 
 ```
-https://<your site>/api/auth/google/callback
+https://listfellow.com/api/auth/google/callback
 ```
 
 To try it locally, add `http://localhost:8787/api/auth/google/callback` to the client and put both
@@ -101,8 +110,10 @@ case. Keep it in step with the code.
 - The person's other devices learn about it from `deleted` in the account answer and remove their
   copies.
 - Cloudflare can restore a Durable Object's database to any point in the
-  [past 30 days](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/), so a
-  privacy policy should say that deleted data may stay in backups that long.
+  [past 30 days](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/), so
+  deleted data may stay in backups that long. The privacy policy says so.
+- `src/web/pages/privacy.tsx` is the privacy policy. Change it whenever the app stores or shares
+  something new.
 
 ### Copies for removed people
 
